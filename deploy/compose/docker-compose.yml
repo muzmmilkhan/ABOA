@@ -1,4 +1,5 @@
-# Local full stack v1 (Phase 1): postgres, redis, migrate+seed, api, web.
+# Local full stack (Phase 2): postgres, redis, migrate (+seed, checkpoint schema), agent-keys,
+# api, web, worker, scheduler, and the mcp-email / mcp-crm / mcp-knowledge tool servers.
 #   docker compose -f deploy/compose/docker-compose.yml up --build
 #   open http://localhost:58080 and sign in as rep@aboa.local (dev login)
 # Passwords below are local-development defaults; override via deploy/compose/.env.
@@ -19,12 +20,35 @@ x-api-build: &api-build
     PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
     UV_IMAGE: ${UV_IMAGE:-ghcr.io/astral-sh/uv:0.13}
 
+# One image for the agent runtime services (worker, scheduler, MCP servers, migrate).
+x-runtime-build: &runtime-build
+  context: ../..
+  dockerfile: deploy/docker/python.Dockerfile
+  args:
+    SERVICE_PACKAGE: aboa-worker aboa-scheduler aboa-mcp-email aboa-mcp-crm aboa-mcp-knowledge
+    PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
+    UV_IMAGE: ${UV_IMAGE:-ghcr.io/astral-sh/uv:0.13}
+
+x-hardened: &hardened
+  read_only: true
+  tmpfs: ["/tmp"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-app-db: &app-db postgresql+asyncpg://aboa_api:${APP_DB_PASSWORD:-aboa_api_local}@postgres:5432/aboa
+
+x-mcp-env: &mcp-env
+  ENVIRONMENT: dev
+  LOG_LEVEL: INFO
+  REDIS_URL: redis://redis:6379/0
+  AGENT_VERIFY_KEY_FILE: /run/aboa/keys/agent-verify.pem
+
 x-api-env: &api-env
   ENVIRONMENT: dev
   LOG_LEVEL: INFO
   AUTH_MODE: dev
   DEV_JWT_SECRET: ${DEV_JWT_SECRET:-local-dev-only-jwt-secret-change-me-0123456789}
-  DATABASE_URL: postgresql+asyncpg://aboa_api:${APP_DB_PASSWORD:-aboa_api_local}@postgres:5432/aboa
+  DATABASE_URL: *app-db
   REDIS_URL: redis://redis:6379/0
   CORS_ORIGINS: '["http://localhost:58080","http://localhost:5173"]'
 
@@ -55,15 +79,41 @@ services:
       retries: 20
 
   migrate:
-    image: aboa/api:local
-    build: *api-build
+    image: aboa/runtime:local
+    build: *runtime-build
     pull_policy: build
     environment:
       ENVIRONMENT: dev
       ABOA_MIGRATION_DATABASE_URL: postgresql+asyncpg://aboa:${POSTGRES_PASSWORD:-aboa_owner_local}@postgres:5432/aboa
-    command: ["sh", "-c", "python -m aboa_common.db.migrate upgrade && python -m aboa_common.db.seed"]
+    command:
+      - sh
+      - -c
+      - >-
+        python -m aboa_common.db.migrate upgrade &&
+        python -m aboa_common.db.seed &&
+        python -m aboa_agents.runtime.checkpointer setup
+    healthcheck: { disable: true }
     depends_on:
       postgres: { condition: service_healthy }
+    restart: "no"
+
+  # Dev-only Ed25519 key pair for agent tokens: the private key is mounted only into the
+  # worker, the public key only into MCP servers. Deployed environments use the secrets manager.
+  agent-keys:
+    image: aboa/runtime:local
+    build: *runtime-build
+    pull_policy: build
+    user: "0:0"
+    command:
+      - sh
+      - -c
+      - >-
+        python -m aboa_common.agent_identity keygen /keys/private --public-dir /keys/public &&
+        chown -R 10001:10001 /keys/private /keys/public && chmod 700 /keys/private
+    volumes:
+      - agent-keys-private:/keys/private
+      - agent-keys-public:/keys/public
+    healthcheck: { disable: true }
     restart: "no"
 
   api:
@@ -98,5 +148,101 @@ services:
     depends_on:
       api: { condition: service_healthy }
 
+  worker:
+    image: aboa/runtime:local
+    build: *runtime-build
+    pull_policy: build
+    command: ["python", "-m", "aboa_agents.main"]
+    environment:
+      ENVIRONMENT: dev
+      LOG_LEVEL: INFO
+      DATABASE_URL: *app-db
+      CHECKPOINT_DATABASE_URL: *app-db
+      REDIS_URL: redis://redis:6379/0
+      MCP_SERVERS: '{"email": "http://mcp-email:8101/mcp", "crm": "http://mcp-crm:8102/mcp", "kb": "http://mcp-knowledge:8103/mcp"}'
+      AGENT_SIGNING_KEY_FILE: /run/aboa/keys/agent-signing.pem
+    volumes: ["agent-keys-private:/run/aboa/keys:ro"]
+    <<: *hardened
+    healthcheck: { disable: true }
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      agent-keys: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      mcp-email: { condition: service_healthy }
+      mcp-crm: { condition: service_healthy }
+      mcp-knowledge: { condition: service_healthy }
+
+  scheduler:
+    image: aboa/runtime:local
+    build: *runtime-build
+    pull_policy: build
+    command: ["python", "-m", "aboa_scheduler.main"]
+    environment:
+      ENVIRONMENT: dev
+      LOG_LEVEL: INFO
+      DATABASE_URL: *app-db
+      REDIS_URL: redis://redis:6379/0
+    <<: *hardened
+    healthcheck: { disable: true }
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  mcp-email:
+    image: aboa/runtime:local
+    build: *runtime-build
+    pull_policy: build
+    command: ["python", "-m", "aboa_mcp_email.server"]
+    environment:
+      <<: *mcp-env
+      ALLOWED_HOSTS: '["mcp-email:*", "localhost:*", "127.0.0.1:*"]'
+    volumes: ["agent-keys-public:/run/aboa/keys:ro"]
+    <<: *hardened
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8101/healthz', timeout=2)"]
+      interval: 5s
+      retries: 20
+    depends_on:
+      agent-keys: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  mcp-crm:
+    image: aboa/runtime:local
+    build: *runtime-build
+    pull_policy: build
+    command: ["python", "-m", "aboa_mcp_crm.server"]
+    environment:
+      <<: *mcp-env
+      ALLOWED_HOSTS: '["mcp-crm:*", "localhost:*", "127.0.0.1:*"]'
+    volumes: ["agent-keys-public:/run/aboa/keys:ro"]
+    <<: *hardened
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8102/healthz', timeout=2)"]
+      interval: 5s
+      retries: 20
+    depends_on:
+      agent-keys: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  mcp-knowledge:
+    image: aboa/runtime:local
+    build: *runtime-build
+    pull_policy: build
+    command: ["python", "-m", "aboa_mcp_knowledge.server"]
+    environment:
+      <<: *mcp-env
+      ALLOWED_HOSTS: '["mcp-knowledge:*", "localhost:*", "127.0.0.1:*"]'
+    volumes: ["agent-keys-public:/run/aboa/keys:ro"]
+    <<: *hardened
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8103/healthz', timeout=2)"]
+      interval: 5s
+      retries: 20
+    depends_on:
+      agent-keys: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
 volumes:
   pgdata: {}
+  agent-keys-private: {}
+  agent-keys-public: {}

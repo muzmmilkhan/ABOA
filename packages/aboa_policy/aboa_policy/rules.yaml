@@ -1,0 +1,63 @@
+# Tool-call policy rules (LLD section 5.2, BRD section 4 business rules).
+#
+# Each rule:  when (all conditions match) [unless (all conditions match)] -> then.
+# Condition keys are fact paths: tool, tool.side_effect, args.*, ctx.*, draft.*, state.*,
+# customer.*. A value is either a literal (equality) or one operator mapping:
+#   in, not_in, any_of (list overlap), gte, lte, gt, lt, eq, ne, exists.
+# A fact that is missing never matches (so an `unless` with a missing fact does not apply).
+#
+# Evaluation: any DENY wins; otherwise any REQUIRE_APPROVAL; otherwise ALLOW.
+
+- id: RULE-01-new-external-contact
+  when: { tool: email.send, "args.recipient.is_new_contact": true }
+  unless: { "ctx.autonomy_level": { gte: 3 } }
+  then: REQUIRE_APPROVAL
+  reason: "First outbound email to new external contact"
+
+- id: RULE-02-commercial-terms
+  when: { tool: email.send, "draft.flags": { any_of: [pricing, discount, contract, commitment] } }
+  then: REQUIRE_APPROVAL
+  approver_role: approver
+  reason: "Message contains pricing, discounts, contractual terms or commitments"
+
+- id: RULE-03-decline
+  when: { tool: email.send, "state.qualification.route": decline }
+  then: REQUIRE_APPROVAL
+  reason: "Polite decline of a lead requires approval"
+
+- id: RULE-04-no-destructive-crm
+  when: { tool: { in: [crm.delete, crm.merge] } }
+  then: DENY
+  reason: "CRM deletions and merges are never performed autonomously"
+
+- id: RULE-05-calendar-hours
+  when: { tool: cal.create_event, "args.within_working_hours": false }
+  then: DENY
+  reason: "Meetings may only be booked inside the rep's working hours"
+
+- id: RULE-06-opt-out
+  when: { tool: { in: [email.send, email.draft, task.create, timer.schedule] }, "customer.opted_out": true }
+  then: DENY
+  reason: "Contact has opted out"
+
+- id: RULE-07-retention-expired
+  when: { "tool.side_effect": true, "customer.retention_expired": true }
+  then: DENY
+  reason: "Customer data is past its retention period; no further processing"
+
+- id: RULE-08-prod-deploy
+  when: { tool: gh.dispatch, "args.environment": prod }
+  then: REQUIRE_APPROVAL
+  approver_role: platform_engineer
+  reason: "Production deployments require named human approval"
+
+- id: RULE-08-infra-destroy
+  when: { tool: { in: [gh.dispatch, tf.apply] }, "args.plan.destroys_or_replaces": true }
+  then: REQUIRE_APPROVAL
+  approver_role: platform_engineer
+  reason: "Infrastructure destroy/replace requires named human approval"
+
+- id: autonomy-L1-default
+  when: { "tool.side_effect": true, "ctx.autonomy_level": { lte: 1 } }
+  then: REQUIRE_APPROVAL
+  reason: "Autonomy level 1: every side-effecting action is approved"

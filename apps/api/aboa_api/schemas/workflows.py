@@ -7,7 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from aboa_common.workflow_states import WorkflowStatus
 
-WorkflowType = Literal["sales_inquiry", "deployment_review"]
+# demo_inquiry: Phase 2 runtime demo (3 tool calls, no LLM); sales_inquiry runs from Phase 3.
+WorkflowType = Literal["sales_inquiry", "deployment_review", "demo_inquiry"]
 
 
 class StartWorkflowRequest(BaseModel):

@@ -23,7 +23,7 @@ typecheck:
 	cd apps/web && npm run typecheck
 
 test:
-	uv run pytest --cov=apps --cov=packages --cov=mcp --cov-report=term-missing
+	uv run pytest --cov=apps --cov=packages --cov=mcp-servers --cov-report=term-missing
 
 test-web:
 	cd apps/web && npm test

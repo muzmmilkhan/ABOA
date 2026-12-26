@@ -313,7 +313,8 @@
           "type": {
             "enum": [
               "sales_inquiry",
-              "deployment_review"
+              "deployment_review",
+              "demo_inquiry"
             ],
             "title": "Type",
             "type": "string"

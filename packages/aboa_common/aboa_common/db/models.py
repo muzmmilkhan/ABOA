@@ -133,8 +133,53 @@ class ToolInvocation(Base):
     decision: Mapped[str] = mapped_column(String(32))
     status: Mapped[str] = mapped_column(String(32))
     result_redacted: Mapped[dict[str, Any] | None]
+    result: Mapped[dict[str, Any] | None]  # full result, for crash replay (migration 0003)
     latency_ms: Mapped[int | None]
     created_at: Mapped[datetime] = mapped_column(server_default="now()")
+
+
+class Approval(Base):
+    __tablename__ = "approvals"
+    id: Mapped[UUID] = mapped_column(primary_key=True, server_default="gen_random_uuid()")
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    workflow_id: Mapped[UUID] = mapped_column(ForeignKey("workflows.id"))
+    tool_invocation_id: Mapped[UUID | None] = mapped_column(ForeignKey("tool_invocations.id"))
+    action_type: Mapped[str] = mapped_column(Text)
+    risk_reasons: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    proposal: Mapped[dict[str, Any]]
+    context: Mapped[dict[str, Any]]
+    status: Mapped[str] = mapped_column(Text, server_default="PENDING")
+    assignee_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    required_role: Mapped[str] = mapped_column(Text, server_default="approver")
+    decided_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    decision_payload: Mapped[dict[str, Any] | None]
+    due_at: Mapped[datetime]
+    decided_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(server_default="now()")
+
+
+class AgentPermission(Base):
+    __tablename__ = "agent_permissions"
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"), primary_key=True)
+    agent_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    tool_name: Mapped[str] = mapped_column(Text, primary_key=True)
+    mode: Mapped[str] = mapped_column(Text)
+    constraints: Mapped[dict[str, Any]] = mapped_column(server_default="{}")
+    updated_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    updated_at: Mapped[datetime] = mapped_column(server_default="now()")
+
+
+class Timer(Base):
+    __tablename__ = "timers"
+    id: Mapped[UUID] = mapped_column(primary_key=True, server_default="gen_random_uuid()")
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    workflow_id: Mapped[UUID] = mapped_column(ForeignKey("workflows.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(Text)
+    due_at: Mapped[datetime]
+    payload: Mapped[dict[str, Any]] = mapped_column(server_default="{}")
+    status: Mapped[str] = mapped_column(Text, server_default="scheduled")
+    created_at: Mapped[datetime] = mapped_column(server_default="now()")
+    fired_at: Mapped[datetime | None]
 
 
 class AuditLog(Base):

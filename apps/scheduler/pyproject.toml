@@ -3,7 +3,9 @@ name = "aboa-scheduler"
 version = "0.1.0"
 description = "ABOA durable timer service"
 requires-python = ">=3.12"
-dependencies = ["aboa-common"]
+dependencies = [
+  "aboa-common",
+]
 
 [build-system]
 requires = ["hatchling"]

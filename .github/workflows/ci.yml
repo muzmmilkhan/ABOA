@@ -42,7 +42,7 @@ jobs:
       - run: uv run mypy
       # DB tests run here (they skip locally without ABOA_TEST_DATABASE_URL). Exit gate: >= 80%.
       - run: >-
-          uv run pytest -rs --cov=apps --cov=packages --cov=mcp
+          uv run pytest -rs --cov=apps --cov=packages --cov=mcp-servers
           --cov-report=term-missing --cov-fail-under=80
       - name: OpenAPI spec is up to date
         run: |

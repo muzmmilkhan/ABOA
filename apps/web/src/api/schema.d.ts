@@ -367,7 +367,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "sales_inquiry" | "deployment_review";
+            type: "sales_inquiry" | "deployment_review" | "demo_inquiry";
         };
         /** Timeline */
         Timeline: {

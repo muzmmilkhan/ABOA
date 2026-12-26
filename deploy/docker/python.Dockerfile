@@ -1,4 +1,5 @@
-# Builds one Python service from the uv workspace: --build-arg SERVICE_PACKAGE=aboa-api
+# Builds Python services from the uv workspace: --build-arg SERVICE_PACKAGE=aboa-api
+# (or a space-separated list). CMD/HEALTHCHECK default to the API; compose overrides them.
 # Base images are build args so they can come from a registry mirror.
 # Hardened further in Phase 5 (digest-pinned bases, SBOM, signing; LLD section 11).
 ARG PYTHON_IMAGE=python:3.12-slim
@@ -14,9 +15,11 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never \
 # interpreter path in the shebang, so a venv must not be moved after creation.
 WORKDIR /src
 COPY . .
+# One or more workspace packages, space-separated (the runtime image bundles several services).
 ARG SERVICE_PACKAGE=aboa-api
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-editable --package "${SERVICE_PACKAGE}"
+    set -eu; args=""; for p in ${SERVICE_PACKAGE}; do args="$args --package $p"; done; \
+    uv sync --frozen --no-dev --no-editable $args
 
 FROM ${PYTHON_IMAGE} AS runtime
 RUN groupadd --system app && useradd --system --gid app --uid 10001 --no-create-home app

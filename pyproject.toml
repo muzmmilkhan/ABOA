@@ -14,6 +14,8 @@ dev = [
   "ruff>=0.8",
   "mypy>=1.13",
   "fakeredis[lua]>=2.26",
+  "types-pyyaml>=6.0",
+  "types-jsonschema>=4.23",
   "aboa-testing",
 ]
 
@@ -21,12 +23,13 @@ dev = [
 package = false
 
 [tool.uv.workspace]
-members = ["apps/api", "apps/worker", "apps/scheduler", "apps/ingestion", "packages/*", "mcp/*"]
+members = ["apps/api", "apps/worker", "apps/scheduler", "apps/ingestion", "packages/*", "mcp-servers/*"]
 
 [tool.uv.sources]
 aboa-common = { workspace = true }
 aboa-policy = { workspace = true }
 aboa-testing = { workspace = true }
+aboa-mcp-kit = { workspace = true }
 
 [tool.ruff]
 line-length = 100
@@ -47,7 +50,7 @@ known-first-party = ["aboa_*"]
 python_version = "3.12"
 strict = true
 ignore_missing_imports = true
-packages = ["aboa_common", "aboa_policy", "aboa_api", "aboa_agents", "aboa_scheduler", "aboa_ingestion", "aboa_mcp_email", "aboa_mcp_crm", "aboa_mcp_calendar", "aboa_mcp_research", "aboa_mcp_knowledge", "aboa_mcp_docs", "aboa_mcp_tasks", "aboa_mcp_devops"]
+packages = ["aboa_common", "aboa_policy", "aboa_api", "aboa_agents", "aboa_scheduler", "aboa_ingestion", "aboa_mcp_email", "aboa_mcp_crm", "aboa_mcp_calendar", "aboa_mcp_research", "aboa_mcp_knowledge", "aboa_mcp_docs", "aboa_mcp_tasks", "aboa_mcp_devops", "aboa_mcp_kit"]
 plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
@@ -55,7 +58,7 @@ addopts = "--import-mode=importlib -q"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
-testpaths = ["apps", "packages", "mcp"]
+testpaths = ["apps", "packages", "mcp-servers"]
 norecursedirs = ["apps/web", "node_modules", ".venv"]
 markers = ["db: needs PostgreSQL (set ABOA_TEST_DATABASE_URL to an owner/superuser URL)"]
 filterwarnings = ["ignore::DeprecationWarning:starlette.*", "ignore:.*httpx2.*"]

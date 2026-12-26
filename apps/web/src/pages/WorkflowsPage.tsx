@@ -19,7 +19,7 @@ const STATUSES: WorkflowStatus[] = [
   "FAILED",
   "CANCELLED",
 ];
-const TYPES = ["sales_inquiry", "deployment_review"] as const;
+const TYPES = ["sales_inquiry", "deployment_review", "demo_inquiry"] as const;
 const PAGE_SIZE = 25;
 
 export function WorkflowsPage() {

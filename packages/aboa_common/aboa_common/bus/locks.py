@@ -1,4 +1,5 @@
-"""Single-runner lock per workflow: ``SET wf:{id}:lock <token> NX PX`` (LLD section 8).
+"""Redis leases: the single-runner lock per workflow (``SET wf:{id}:lock <token> NX PX``,
+LLD section 8) and the scheduler's leader lease.
 
 Renew and release are compare-and-set Lua scripts, so a worker can never extend or delete a
 lock that has expired and been taken by another worker.
@@ -23,10 +24,12 @@ return 0
 """
 
 
-class WorkflowLock:
-    def __init__(self, redis: Redis, workflow_id: UUID | str, ttl_ms: int = 60_000) -> None:
+class RedisLease:
+    """A renewable lease on one key, owned by a random token (lock or leader election)."""
+
+    def __init__(self, redis: Redis, key: str, ttl_ms: int = 60_000) -> None:
         self.redis = redis
-        self.key = f"wf:{workflow_id}:lock"
+        self.key = key
         self.ttl_ms = ttl_ms
         self.token = secrets.token_hex(16)
 
@@ -38,3 +41,8 @@ class WorkflowLock:
 
     async def release(self) -> bool:
         return bool(await self.redis.eval(_RELEASE, 1, self.key, self.token))
+
+
+class WorkflowLock(RedisLease):
+    def __init__(self, redis: Redis, workflow_id: UUID | str, ttl_ms: int = 60_000) -> None:
+        super().__init__(redis, f"wf:{workflow_id}:lock", ttl_ms)

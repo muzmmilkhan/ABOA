@@ -46,7 +46,7 @@ aboa/
 │   ├── scheduler/                 # durable timers
 │   ├── ingestion/                 # email ingestion, document indexing
 │   └── web/                       # React Control Center
-├── mcp/
+├── mcp-servers/
 │   ├── mcp-email/  mcp-crm/  mcp-calendar/  mcp-research/
 │   ├── mcp-knowledge/  mcp-docs/  mcp-tasks/  mcp-devops/
 ├── packages/
@@ -352,6 +352,10 @@ CREATE TABLE deployment_analyses (
 | `stream:events.inbound` | Stream | Email/calendar/CRM webhooks | MAXLEN ~1M |
 | `stream:dlq` | Stream | Poison messages | 30 d |
 | `timers` | Sorted set (score = due epoch) | Durable timers (follow-ups, SLA) | — |
+| `timers:data` | Hash (timer id → JSON) | Timer payloads for the sorted set | — |
+| `scheduler:leader` | String (SET NX PX) | Scheduler leader lease | 10 s, renewed |
+| `idem:{server}:{tenant}:{key}` | String (JSON) | MCP server-side idempotency (stored result) | 30 d |
+| `msgfail:{stream}:{msg_id}` | Counter | Failed executions of a stream entry (poison detection) | 1 d |
 | `rl:{tenant}:{tool}` | String counter | Rate limiting per tool | window |
 | `cache:research:{domain}` | String (JSON) | Company research cache | 7 d |
 | `cache:emb:{sha256}` | String | Embedding cache | 30 d |
@@ -672,7 +676,7 @@ Evaluation order: the first `DENY` wins. Otherwise any `REQUIRE_APPROVAL` applie
 
 ### 5.4 Agent Identity
 
-- At workflow start the API mints a **short-lived agent JWT** (5 min, auto-refreshed by the runtime) per agent: `{sub: "agent:email", tenant, wf: workflow_id, scopes: [allowed tools], iat, exp}`, signed with a key in the secrets manager.
+- The agent runtime mints a **short-lived agent JWT** (5 min, re-minted before expiry) per agent and workflow: `{iss: aboa-agent-runtime, aud: aboa-mcp, sub: "agent:email", tenant, wf: workflow_id, scopes: [allowed tools], iat, exp, jti}`, signed with an Ed25519 (EdDSA) private key from the secrets manager. Only the worker holds the private key; MCP servers hold the public key.
 - MCP servers verify the signature, tenant, and that the scope includes the invoked tool. This is a second layer of enforcement in addition to the gateway.
 
 ## 6. MCP Servers
@@ -680,7 +684,7 @@ Evaluation order: the first `DENY` wins. Otherwise any `REQUIRE_APPROVAL` applie
 ### 6.1 Tool Definitions (examples)
 
 ```python
-# mcp/mcp-email/server.py
+# mcp-servers/mcp-email/server.py
 mcp = FastMCP("aboa-email")
 
 
@@ -699,7 +703,7 @@ async def email_draft(
 ) -> Draft: ...
 
 
-# mcp/mcp-crm/server.py
+# mcp-servers/mcp-crm/server.py
 @mcp.tool()
 async def crm_upsert(
     entity: Literal["contact", "company", "deal"],
@@ -709,7 +713,7 @@ async def crm_upsert(
 ) -> CrmRecord: ...
 
 
-# mcp/mcp-calendar/server.py
+# mcp-servers/mcp-calendar/server.py
 @mcp.tool()
 async def cal_freebusy(
     user_ids: list[str], window_start: datetime, window_end: datetime, tz: str
@@ -799,7 +803,7 @@ Upload → object storage → `ingestion` job: parse (PDF/HTML/MD/DOCX) → stru
 | Resume | `graph.ainvoke(Command(resume=payload), config={"configurable": {"thread_id": wf.thread_id}})` |
 | Ack | `XACK` only after checkpoint commit |
 | Reclaim | `XAUTOCLAIM ... min-idle 120000` every 30 s by each worker |
-| Poison | After 5 deliveries → `stream:dlq` + workflow `NEEDS_ATTENTION` |
+| Poison | After 5 failed executions (counted in `msgfail:*`; deliveries also grow while a lock is busy, so they are not counted) → `stream:dlq` + workflow `NEEDS_ATTENTION` |
 | Timers | Scheduler polls `ZRANGEBYSCORE timers -inf now LIMIT 100` every 1 s under a leader lock, `XADD` the resume command, then `ZREM`. Timers are also persisted in Postgres `timers` table for rebuild |
 | Circuit breaker | Per tool domain: open after 5 failures/30 s, half-open after 60 s |
 

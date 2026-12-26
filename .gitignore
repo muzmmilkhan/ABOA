@@ -40,3 +40,7 @@ crash.log
 .vscode/*
 !.vscode/extensions.json
 .claude/settings.local.json
+
+# Agent-token key pairs (dev keygen output); never commit keys
+.keys/
+*.pem

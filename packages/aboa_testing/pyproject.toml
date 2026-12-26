@@ -3,7 +3,7 @@ name = "aboa-testing"
 version = "0.1.0"
 description = "Shared pytest fixtures for ABOA (dev only, never a runtime dependency)"
 requires-python = ">=3.12"
-dependencies = ["aboa-common", "pytest>=8.3"]
+dependencies = ["aboa-common", "aboa-mcp-kit", "pytest>=8.3"]
 
 [build-system]
 requires = ["hatchling"]
