@@ -1,34 +1,23 @@
-// Operations Control Center shell. Screens are built from Phase 1 onward (PRD section 4.6).
-const SCREENS = [
-  "Dashboard",
-  "Workflows",
-  "Approvals",
-  "Customers",
-  "Knowledge Base",
-  "Agents & Permissions",
-  "Integrations",
-  "Audit Log",
-  "Reports",
-  "Deployments",
-] as const;
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useState } from "react";
+import { RouterProvider, createBrowserRouter } from "react-router";
+import { AuthProvider } from "./auth/AuthContext";
+import { routes } from "./routes";
+
+export function makeQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: { queries: { staleTime: 10_000, retry: 1, refetchOnWindowFocus: false } },
+  });
+}
 
 export function App() {
+  const [queryClient] = useState(makeQueryClient);
+  const [router] = useState(() => createBrowserRouter(routes));
   return (
-    <div style={{ display: "flex", minHeight: "100vh", fontFamily: "system-ui, sans-serif" }}>
-      <nav aria-label="Main" style={{ width: 220, padding: 16, borderRight: "1px solid #ddd" }}>
-        <strong>ABOA</strong>
-        <ul style={{ listStyle: "none", padding: 0 }}>
-          {SCREENS.map((s) => (
-            <li key={s} style={{ padding: "6px 0" }}>
-              {s}
-            </li>
-          ))}
-        </ul>
-      </nav>
-      <main style={{ padding: 24 }}>
-        <h1>Operations Control Center</h1>
-        <p>Phase 0 scaffold.</p>
-      </main>
-    </div>
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>
+    </QueryClientProvider>
   );
 }

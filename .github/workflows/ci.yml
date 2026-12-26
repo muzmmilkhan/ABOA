@@ -16,6 +16,18 @@ jobs:
   python:
     name: python (lint, typecheck, test)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 20
+    env:
+      ABOA_TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -25,7 +37,14 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
-      - run: uv run pytest --cov=apps --cov=packages --cov=mcp --cov-report=term-missing
+      # DB tests run here (they skip locally without ABOA_TEST_DATABASE_URL). Exit gate: >= 80%.
+      - run: >-
+          uv run pytest -rs --cov=apps --cov=packages --cov=mcp
+          --cov-report=term-missing --cov-fail-under=80
+      - name: OpenAPI spec is up to date
+        run: |
+          uv run python -m aboa_api.openapi_export > apps/web/src/api/openapi.json
+          git diff --exit-code -- apps/web/src/api/openapi.json
 
   web:
     name: web (lint, typecheck, test, build)
@@ -41,10 +60,20 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
       - run: npm ci
+      - name: Generated API types are up to date
+        run: npm run gen:api && git diff --exit-code -- src/api/schema.d.ts
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  compose:
+    name: compose (build images)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose -f deploy/compose/docker-compose.yml config --quiet
+      - run: docker compose -f deploy/compose/docker-compose.yml build
 
   secrets-scan:
     name: secrets scan
