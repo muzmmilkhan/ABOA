@@ -90,3 +90,27 @@ async def test_custom_method_routes_resolve(api_no_db: ApiHarness, action: str) 
     assert resp.status_code == 401  # matched the route and reached auth (not 404/405)
     bad = await api_no_db.client.post(f"/api/v1/workflows/not-a-uuid:{action}")
     assert bad.status_code in (401, 422)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("rep@aboa.local", "rep@aboa.local"),  # seeded dev users use the special-use .local TLD
+        ("  Admin@ABOA.Local ", "admin@aboa.local"),
+        ("x@1a2b3c4d.test", "x@1a2b3c4d.test"),  # DB test fixtures use .test
+    ],
+)
+def test_dev_login_accepts_special_use_domains(raw: str, expected: str) -> None:
+    from aboa_api.schemas.auth import DevLoginRequest
+
+    assert DevLoginRequest(email=raw).email == expected
+
+
+@pytest.mark.parametrize("bad", ["not-an-email", "a@b", "a b@c.d", "a@@b.c", ""])
+def test_dev_login_rejects_malformed_email(bad: str) -> None:
+    from pydantic import ValidationError
+
+    from aboa_api.schemas.auth import DevLoginRequest
+
+    with pytest.raises(ValidationError):
+        DevLoginRequest(email=bad)

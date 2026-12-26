@@ -1,7 +1,17 @@
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, StringConstraints
+
+# Deliberately not pydantic's EmailStr: its validator rejects special-use domains such as
+# .local and .test, which is exactly what seeded dev users and test fixtures use. Dev login only
+# needs a well-formed address; the account lookup is the real check.
+DevEmail = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, to_lower=True, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+    ),
+]
 
 
 class AuthConfig(BaseModel):
@@ -12,7 +22,7 @@ class AuthConfig(BaseModel):
 
 
 class DevLoginRequest(BaseModel):
-    email: EmailStr
+    email: DevEmail
 
 
 class TokenResponse(BaseModel):

@@ -318,10 +318,7 @@ export interface components {
         };
         /** DevLoginRequest */
         DevLoginRequest: {
-            /**
-             * Email
-             * Format: email
-             */
+            /** Email */
             email: string;
         };
         /** HTTPValidationError */

@@ -38,7 +38,7 @@ Prerequisites: [uv](https://docs.astral.sh/uv/), Node 24+, Docker.
 ```bash
 make setup     # Python + web deps, git hooks
 make check     # lint, typecheck, tests (what CI runs; DB tests need ABOA_TEST_DATABASE_URL)
-make up        # full local stack via Docker Compose → http://localhost:8080
+make up        # full local stack via Docker Compose → http://localhost:58080
 ```
 
 Sign in with dev login as one of the seeded users: `rep@aboa.local`, `approver@aboa.local`, `admin@aboa.local`, `viewer@aboa.local`, `auditor@aboa.local`, `platform@aboa.local`.
@@ -46,12 +46,22 @@ Sign in with dev login as one of the seeded users: `rep@aboa.local`, `approver@a
 Running pieces without Docker (needs local Postgres with pgvector and Redis; see `.env.example`):
 
 ```bash
-uv run python -m aboa_common.db.migrate upgrade && uv run python -m aboa_common.db.seed
-uv run uvicorn --factory aboa_api.main:app --reload    # API :8000, docs at /docs
+uv run --frozen python -m aboa_common.db.migrate upgrade && uv run --frozen python -m aboa_common.db.seed
+uv run --frozen uvicorn --factory aboa_api.main:app --reload   # API :8000, docs at /docs
 cd apps/web && npm run dev                              # Control Center :5173 (proxies /api)
 ```
 
 Database tests: point `ABOA_TEST_DATABASE_URL` at a superuser URL, e.g.
 `postgresql+asyncpg://postgres:postgres@localhost:5432/postgres`. Each run creates and drops its own database.
+
+### Dependencies and package mirrors
+
+Lockfiles must reference public registries only (CI enforces this with `make check-lockfiles`).
+If your machine uses a package mirror (`UV_INDEX_URL`, npm `registry`):
+
+- Change Python deps with `uv add`/`uv remove`, then run **`make lock`** (relocks against public PyPI).
+- `make` targets run uv frozen, so they never rewrite `uv.lock`. When running uv yourself, use
+  `uv run --frozen ...` (or `export UV_FROZEN=1`); plain `uv run` relocks against your mirror.
+- npm needs nothing extra: it swaps `registry.npmjs.org` in the lockfile for your configured registry.
 
 Requirement IDs (`BR-xx`, `RULE-xx`, `US-xx`, `FR-*`, `NFR-xx`) are consistent across all documents. Reference them in PRs.

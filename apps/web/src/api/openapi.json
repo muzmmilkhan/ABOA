@@ -199,7 +199,8 @@
       "DevLoginRequest": {
         "properties": {
           "email": {
-            "format": "email",
+            "maxLength": 254,
+            "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
             "title": "Email",
             "type": "string"
           }

@@ -18,7 +18,7 @@ Tracks deliverables from [05-Phase-Plan.md](05-Phase-Plan.md#phase-1-core-platfo
 
 | Criterion | Status |
 |---|---|
-| `docker compose up` gives a login-able UI | ⬜ Needs a run on a machine with Docker (`make up`, then http://localhost:8080, sign in as `rep@aboa.local`). CI builds the images. |
+| `docker compose up` gives a login-able UI | ✅ Verified 2026-12-26 on a developer laptop: `make up`, then http://localhost:58080, dev login as `rep@aboa.local`. |
 | API tests ≥ 80% coverage | ⬜ Enforced in CI (`--cov-fail-under=80`). Locally DB tests skip, so local coverage reads lower. |
 | RLS tenant isolation test passes | ⬜ `packages/aboa_common/tests/test_db_rls.py` runs in CI against pgvector Postgres. |
 
@@ -33,11 +33,17 @@ Tracks deliverables from [05-Phase-Plan.md](05-Phase-Plan.md#phase-1-core-platfo
 - **Typed web client** is generated from the API's OpenAPI spec (`make openapi`); CI fails if either generated file is stale. The generator runs via pinned `npx` because it doesn't yet support TypeScript 6.
 - **UI kit.** Tailwind CSS v4 with small local components; shadcn/ui (HLD section 13) can be adopted later without changing pages.
 
+## Fixes found while bringing up the local stack
+
+- Python venv is built at its final path (`/app/.venv`): console-script shebangs hard-code the interpreter path, so the API exited (255) when the venv was copied.
+- Dev login no longer uses pydantic `EmailStr`, whose validator rejects special-use domains (`.local`, `.test`) used by seeded users and test fixtures.
+- Lockfiles record public registries only (`scripts/check-lockfiles.sh`, enforced in CI; `make lock` relocks against PyPI even when a mirror is configured locally).
+- Compose host ports are configurable and default to non-clashing values (web 58080, Postgres 55432, Redis 56379); base images and the npm registry are build args for mirror use.
+
 ## Not verified in the build environment
 
 The development sandbox blocked opening any listening socket and the Docker daemon, so these have not yet run anywhere:
 
 - the 20 database-backed tests (RLS, API end-to-end, identity binding, audit tamper detection, WebSocket happy path, migrations round-trip, seed);
-- `docker compose build/up`.
 
 Migration 0001 SQL was applied and rolled back successfully in PostgreSQL 16 single-user mode (which does not enforce RLS, so it doesn't count as an isolation test). The first CI run is the real check.
