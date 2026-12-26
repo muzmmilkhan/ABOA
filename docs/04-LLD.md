@@ -402,6 +402,7 @@ class StartWorkflowRequest(BaseModel):
     customer_id: UUID | None = None
     autonomy_level: conint(ge=0, le=3) = 1
 
+
 class ApprovalDecision(BaseModel):
     decision: Literal["APPROVE", "EDIT", "REJECT", "REQUEST_CHANGES"]
     edited_payload: dict[str, Any] | None = None
@@ -444,17 +445,21 @@ sequenceDiagram
 
 ```python
 class InquiryAnalysis(BaseModel):
-    intent: Literal["sales_inquiry","pricing","demo_request","support","partnership","spam","other"]
-    urgency: Literal["low","normal","high"]
-    entities: dict[str, Any]          # person, company, domain, products, budget hints, timeline
+    intent: Literal[
+        "sales_inquiry", "pricing", "demo_request", "support", "partnership", "spam", "other"
+    ]
+    urgency: Literal["low", "normal", "high"]
+    entities: dict[str, Any]  # person, company, domain, products, budget hints, timeline
     language: str
     confidence: float
 
+
 class Qualification(BaseModel):
-    score: int                        # 0..100
-    breakdown: dict[str, int]         # budget, authority, need, timeline, icp_fit
+    score: int  # 0..100
+    breakdown: dict[str, int]  # budget, authority, need, timeline, icp_fit
     rationale: str
     route: Literal["ae", "nurture", "decline"]
+
 
 class SalesInquiryState(TypedDict):
     workflow_id: str
@@ -463,7 +468,7 @@ class SalesInquiryState(TypedDict):
     trigger: dict
     plan: list[PlanStep]
     completed_steps: Annotated[list[str], operator.add]
-    messages: Annotated[list[AgentEnvelope], operator.add]   # A2A log
+    messages: Annotated[list[AgentEnvelope], operator.add]  # A2A log
     inquiry: InquiryAnalysis | None
     company: CompanyProfile | None
     knowledge: KnowledgeContext | None
@@ -545,7 +550,9 @@ def agent_node(agent_id: str, step_key: str):
                     update = await fn(state, ctx)
                     rec.output(update)
                 return update | {"completed_steps": [step_key]}
+
         return wrapper
+
     return deco
 ```
 
@@ -586,17 +593,19 @@ class ToolGateway:
         idem = idempotency_key(ctx.workflow_id, ctx.step_key, tool, canonical(args))
 
         inv = await self.invocations.get_or_create(ctx, tool, idem, redact(args), decision.kind)
-        if inv.status == "succeeded":              # replay after crash → no duplicate side effect
+        if inv.status == "succeeded":  # replay after crash → no duplicate side effect
             return inv.result
 
         if decision.kind == "DENY":
             raise PolicyDenied(decision.reasons)
         if decision.kind == "REQUIRE_APPROVAL" and not ctx.has_approval_for(inv.id):
             approval = await self.approvals.create(ctx, inv, decision)
-            raise ApprovalRequired(approval.id)     # node catches → interrupt()
+            raise ApprovalRequired(approval.id)  # node catches → interrupt()
 
         async with self.breakers[tool_domain(tool)]:
-            result = await self.mcp.call_tool(tool, args, agent_token=ctx.agent_jwt, idempotency_key=idem)
+            result = await self.mcp.call_tool(
+                tool, args, agent_token=ctx.agent_jwt, idempotency_key=idem
+            )
         await self.invocations.complete(inv.id, redact(result))
         await self.audit.record(ctx, "tool.call", tool, inv.id)
         return result
@@ -674,23 +683,37 @@ Evaluation order: the first `DENY` wins. Otherwise any `REQUIRE_APPROVAL` applie
 # mcp/mcp-email/server.py
 mcp = FastMCP("aboa-email")
 
+
 @mcp.tool()
 async def email_send(draft_id: str, idempotency_key: str) -> SendResult:
     """Send a previously created and approved draft. Side-effecting."""
 
+
 @mcp.tool()
-async def email_draft(thread_id: str | None, to: list[EmailStr], subject: str,
-                      body_html: str, attachments: list[str] = []) -> Draft: ...
+async def email_draft(
+    thread_id: str | None,
+    to: list[EmailStr],
+    subject: str,
+    body_html: str,
+    attachments: list[str] = [],
+) -> Draft: ...
+
 
 # mcp/mcp-crm/server.py
 @mcp.tool()
-async def crm_upsert(entity: Literal["contact","company","deal"], match_on: dict,
-                     fields: dict, idempotency_key: str) -> CrmRecord: ...
+async def crm_upsert(
+    entity: Literal["contact", "company", "deal"],
+    match_on: dict,
+    fields: dict,
+    idempotency_key: str,
+) -> CrmRecord: ...
+
 
 # mcp/mcp-calendar/server.py
 @mcp.tool()
-async def cal_freebusy(user_ids: list[str], window_start: datetime,
-                       window_end: datetime, tz: str) -> list[FreeSlot]: ...
+async def cal_freebusy(
+    user_ids: list[str], window_start: datetime, window_end: datetime, tz: str
+) -> list[FreeSlot]: ...
 ```
 
 ### 6.2 Adapter Interface
@@ -701,6 +724,8 @@ class CrmAdapter(Protocol):
     async def get(self, entity: str, id: str) -> CrmRecord: ...
     async def upsert(self, entity: str, match_on: dict, fields: dict) -> CrmRecord: ...
     async def log_activity(self, record_id: str, activity: Activity) -> str: ...
+
+
 # implementations: HubSpotAdapter, SalesforceAdapter, MockCrmAdapter
 ```
 

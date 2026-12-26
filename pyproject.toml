@@ -1,0 +1,54 @@
+[project]
+name = "aboa"
+version = "0.1.0"
+description = "Autonomous Business Operations Agent - monorepo root"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3",
+  "pytest-asyncio>=0.24",
+  "pytest-cov>=6.0",
+  "httpx>=0.27",
+  "ruff>=0.8",
+  "mypy>=1.13",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["apps/api", "apps/worker", "apps/scheduler", "apps/ingestion", "packages/*", "mcp/*"]
+
+[tool.uv.sources]
+aboa-common = { workspace = true }
+aboa-policy = { workspace = true }
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["apps/web"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF"]
+ignore = ["S101"]  # asserts are fine in tests
+
+[tool.ruff.lint.isort]
+known-first-party = ["aboa_*"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+ignore_missing_imports = true
+packages = ["aboa_common", "aboa_policy", "aboa_api", "aboa_agents", "aboa_scheduler", "aboa_ingestion", "aboa_mcp_email", "aboa_mcp_crm", "aboa_mcp_calendar", "aboa_mcp_research", "aboa_mcp_knowledge", "aboa_mcp_docs", "aboa_mcp_tasks", "aboa_mcp_devops"]
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+addopts = "--import-mode=importlib -q"
+asyncio_mode = "auto"
+testpaths = ["apps", "packages", "mcp"]
+norecursedirs = ["apps/web", "node_modules", ".venv"]
